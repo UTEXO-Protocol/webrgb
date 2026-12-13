@@ -85,6 +85,8 @@ export type RgbMethod =
   | "getTransferStatus"
   | "decodeRgbInvoice"
   | "getReceivedMint"
+  | "burnAsset"
+  | "getConsignment"
   | "makeLnInvoice"
   | "payLnInvoice"
   | "on"
@@ -102,6 +104,11 @@ export interface RgbInfo {
    * `"RGB_LN"`. Test it with {@link supports} rather than assuming.
    */
   methods: RgbMethod[];
+  /**
+   * Address namespaces `burnAsset` accepts, e.g. `["eip155", "tron"]`; omitted
+   * means `["eip155"]`. These are address formats, not payout routes.
+   */
+  burnRecipientNamespaces?: string[];
 }
 
 /** `true` when `info.methods` lists `method`. */
@@ -343,6 +350,61 @@ export interface RgbPayLnInvoiceResult {
 
 export type RgbEvent = "transferReceived" | "transferSettled";
 
+/** The single payout destination of a burn; the wallet derives and commits its bytes (SPEC §4.1). */
+export interface RgbBurnDestination {
+  /** Commitment format; only 1 is defined. */
+  version: 1;
+  /** CAIP-2 chain id, e.g. "eip155:42161" or "tron:728126428". */
+  chainId: string;
+  /** Native address: nonzero 20-byte EVM hex or Tron Base58Check. */
+  address: string;
+  /** LayerZero endpoint id (u32); 0 is a direct payout the wallet has configured. */
+  dstEid: number;
+}
+
+export interface RgbBurnAssetArgs {
+  /** Expected RGB network, checked against getInfo().network. */
+  network: string;
+  assetId: string;
+  /** Canonical positive base-unit decimal integer, at most u64. */
+  amount: string;
+  burnDestination: RgbBurnDestination;
+  /** Positive finite sat/vB; fractions allowed. */
+  feeRate?: number;
+  /** Integer in 1..255; the wallet may raise it to its floor. */
+  minConfirmations?: number;
+}
+
+/** Returned after broadcast; it does not report a payout. */
+export interface RgbBurnAssetResult {
+  transferId: string | number;
+  txid: string;
+  assetId: string;
+  amount: string;
+  burnDestination: RgbBurnDestination;
+  status: RgbTransferStatus;
+  /** Confirmations the wallet will wait for, as shown in the prompt. */
+  minConfirmations: number;
+}
+
+export interface RgbGetConsignmentArgs {
+  assetId: string;
+  /** Bitcoin transaction id of the burn, as 64 hex characters. */
+  txid: string;
+}
+
+export interface RgbGetConsignmentResult {
+  assetId: string;
+  txid: string;
+  encoding: "base64";
+  /** Complete proof bytes as standard padded Base64, without a data: prefix. */
+  data: string;
+  /** Length of the decoded bytes. */
+  byteLength: number;
+  /** Keccak-256 of the decoded bytes: 0x followed by 64 hex characters. */
+  digest: { algorithm: "keccak256"; value: `0x${string}` };
+}
+
 export interface RgbGetReceivedMintArgs {
   /** The complete RGB invoice, unchanged, as the wallet returned it. */
   invoice: string;
@@ -442,6 +504,13 @@ export interface RgbProvider {
    * or `null` while none is ready. Read-only after `enable()`.
    */
   getReceivedMint(args: RgbGetReceivedMintArgs): Promise<RgbReceivedMint | null>;
+  /**
+   * Burn a BFA asset for a payout on another chain. Always prompts. Never
+   * retry automatically: a timed-out call may have burned.
+   */
+  burnAsset(args: RgbBurnAssetArgs): Promise<RgbBurnAssetResult>;
+  /** The saved proof of one of the wallet's burns; prompts unless already shared with this origin. */
+  getConsignment(args: RgbGetConsignmentArgs): Promise<RgbGetConsignmentResult>;
   /** RGB over Lightning; `RGB_LN` wallets only. */
   makeLnInvoice(args: RgbMakeLnInvoiceArgs): Promise<RgbMakeLnInvoiceResult>;
   /** Pay a BOLT-11 invoice that carries an asset; `RGB_LN` wallets only. */

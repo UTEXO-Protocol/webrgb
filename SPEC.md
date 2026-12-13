@@ -83,6 +83,8 @@ Beyond the connection, consent is per call:
 | `isEnabled` | MUST NOT | Never opens a window, even before `enable()` |
 | `getInfo`, `getAddress`, `listAssets`, `getAssetBalance`, `listTransfers`, `getTransferStatus`, `decodeRgbInvoice`, `getBtcBalance`, `refresh`, `getAssetMetadata` | MUST NOT | Read-only; a page may poll them |
 | `getReceivedMint` | MUST NOT | Read-only after `enable()`; a page may poll an invoice it was issued |
+| `burnAsset` | MUST | Destroys assets for a payout on another chain |
+| `getConsignment` | MUST, unless already approved | Shares a burn proof, which the page may pass to a third party |
 | `blindReceive` | MUST | Creates an invoice that binds a UTXO |
 | `witnessReceive` | MUST | Creates an invoice the sender funds; the confirmation MUST say "witness" |
 | `createUtxos` | MUST | Spends on-chain bitcoin |
@@ -220,11 +222,69 @@ around them.
   `txid` MAY be absent until the receive is linked to its witness
   transaction. The method MUST NOT create an invoice, send, burn, or approve
   or pay an EVM deposit. A receipt does not prove settlement.
+- **`burnAsset({ network, assetId, amount, burnDestination, feeRate?, minConfirmations? })`**
+  burns a BFA asset and resolves after broadcast with its `txid`. `network`
+  MUST equal `getInfo().network`; `amount` is a canonical positive u64 decimal
+  string in base units; `feeRate`, when given, is a positive finite number in
+  sat/vB (a wallet rounds it up for a backend that takes whole sat/vB);
+  `minConfirmations`, when given, is an integer in 1..255, and the wallet MAY
+  raise it to its floor. `burnDestination` is exactly `{ version: 1, chainId,
+  address, dstEid }` with a native `address`. The wallet MUST check the exact
+  `chainId` and `dstEid` pair against payout routes it configured itself, never
+  against routes a page supplies, and MUST validate the address for the
+  chain's namespace. A missing or unsupported `version`, an unknown route, a
+  malformed address, any other field or a legacy destination field MUST reject
+  with `INVALID_PARAMS` before the prompt. The wallet commits the destination
+  as in §4.1 and MUST NOT fall back to another commitment. The prompt MUST
+  show the asset, amount, payout chain, native address and Bitcoin fee. The
+  result carries the approved `burnDestination` unchanged, and the wallet MUST
+  keep it with the burn, so a later proof names the destination the user
+  approved. `getInfo().burnRecipientNamespaces` (default `["eip155"]`) lists
+  address formats, not routes. A dApp MUST NOT repeat a burn after a timeout:
+  it may have happened.
+- **`getConsignment({ assetId, txid })`** returns the saved consignment of the
+  wallet's burn of `assetId` in `txid`, as Base64 with its byte length and its
+  keccak-256 digest. It is the proof a bridge verifies before it pays out. The
+  wallet MUST obtain consent before sharing a proof with an origin and say that
+  it may be passed to a third party; consent given for a proof and an origin
+  MAY be reused. Retrieval MUST NOT burn again. A `txid` with no burn of that
+  asset by this wallet MUST reject with `INVALID_PARAMS`.
 - **`makeLnInvoice(args)`** returns a BOLT-11 invoice carrying the asset. The
   node enforces a minimum HTLC value, so the wallet MAY raise `amountSats`; the
   confirmation MUST show the figure actually encoded.
 - **`payLnInvoice(invoice)`** pays a BOLT-11 invoice that carries an asset. A
   plain Bitcoin invoice SHOULD be refused — that is `webln.sendPayment()`.
+
+### 4.1 Burn destination commitment
+
+The wallet derives from `burnDestination`:
+
+- `destinationChainId`: the numeric reference of the CAIP-2 id, a positive
+  u64. Only the `eip155` and `tron` namespaces are defined; another namespace
+  or a noncanonical number MUST reject.
+- `dstEid`: the u32 as given, matched against the wallet's routes. `0` is a
+  direct payout the wallet has configured, not an unknown endpoint.
+- `recipient`: for `eip155`, the 20 address bytes (nonzero; a mixed-case
+  address MUST carry a valid EIP-55 checksum). For `tron`, the 21-byte
+  Base58Check payload including its `0x41` prefix, without the checksum
+  (nonzero). No padding or truncation.
+
+```text
+typeHash   = keccak256(UTF8("UtexoBurnDestinationV1(uint64 destinationChainId,uint32 dstEid,bytes recipient)"))
+commitment = keccak256(abi.encode(typeHash, uint64(destinationChainId), uint32(dstEid), keccak256(recipient)))
+```
+
+`version: 1` selects this type string; it is not an encoded field. The
+32-byte commitment goes to rgb-lib as the burn reason, 64 lowercase hex
+characters without `0x`. Test vectors:
+
+| `chainId` | `dstEid` | `address` | commitment |
+|-----------|----------|-----------|------------|
+| `eip155:137` | `30109` | `0x1111111111111111111111111111111111111111` | `0x7234950dd3dc71ccd10bc2b721230f7393ef7782176c1b296669cfda97850a6b` |
+| `eip155:1` | `30101` | `0x2222222222222222222222222222222222222222` | `0x9274beba7130d3f8a4ef95c5c4c555616718050c688f8478e23f8131762a9537` |
+
+A successful burn does not guarantee a payout: the bridge verifies the proof
+against the asset, amount, transaction and destination first.
 
 ## 5. Events
 
@@ -277,7 +337,8 @@ import { runConformance, formatReport } from "@kaleidoswap/webrgb/conformance";
 console.log(formatReport(await runConformance(window.rgb)));
 ```
 
-It never issues, sends, creates an invoice or UTXOs, cancels or signs, so it
+It never issues, sends, burns, shares a proof, creates an invoice or UTXOs,
+cancels or signs, so it
 raises no confirmation and costs nothing to run against a funded wallet. It
 checks `getBtcBalance`, `getAssetMetadata`, `getReceivedMint` and `refresh`
 only when `methods` lists them, and `isEnabled` only when the provider has it.

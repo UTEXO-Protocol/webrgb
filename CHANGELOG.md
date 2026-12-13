@@ -6,6 +6,18 @@ project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `burnAsset({ network, assetId, amount, burnDestination, feeRate?, minConfirmations? })`:
+  burn a BFA asset for a payout on another chain. The wallet checks the
+  destination against its own payout routes and commits it as the burn reason
+  (SPEC §4.1, with test vectors). Always prompts.
+- `getConsignment({ assetId, txid })`: the proof of one of the wallet's burns,
+  as Base64 with its length and keccak-256 digest. Prompts unless already
+  shared with the origin.
+- `getInfo().burnRecipientNamespaces`. Types match `@utexo/webrgb`. The mock
+  serves both methods from `burnAsset` and `getConsignment` fixtures.
+
 ## [0.6.0] - 2026-12-11
 
 ### Added

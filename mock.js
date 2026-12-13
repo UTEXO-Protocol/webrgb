@@ -63,6 +63,8 @@ export function createMockProvider(options = {}) {
       ...BASE_METHODS,
       ...(protocol === "RGB_LN" ? LN_METHODS : []),
       ...(options.getReceivedMint ? ["getReceivedMint"] : []),
+      ...(options.burnAsset ? ["burnAsset"] : []),
+      ...(options.getConsignment ? ["getConsignment"] : []),
     ];
 
   /** @type {Map<string, { asset: import("./index.js").RgbAsset, balance: number }>} */
@@ -402,6 +404,41 @@ export function createMockProvider(options = {}) {
       return match
         ? { found: true, status: match.status ?? null, transfer: { ...match } }
         : { found: false, status: null, transfer: null };
+    },
+
+    /** @param {import("./index.js").RgbBurnAssetArgs} args */
+    async burnAsset(args) {
+      await call("burnAsset", [args]);
+      const d = args?.burnDestination;
+      if (args?.network !== network) throw fail(`The wallet is on ${network}`, "INVALID_PARAMS");
+      if (typeof args.amount !== "string" || !/^[1-9][0-9]*$/.test(args.amount)) {
+        throw fail("amount must be a positive decimal string", "INVALID_PARAMS");
+      }
+      if (
+        !d ||
+        typeof d !== "object" ||
+        Object.keys(d).sort().join() !== "address,chainId,dstEid,version" ||
+        d.version !== 1
+      ) {
+        throw fail("burnDestination must be exactly { version: 1, chainId, address, dstEid }", "INVALID_PARAMS");
+      }
+      requireAsset(args.assetId);
+      if (!options.burnAsset) throw fail("burnAsset is not supported by this wallet", "METHOD_NOT_SUPPORTED");
+      confirm();
+      return await options.burnAsset(args);
+    },
+
+    /** @param {import("./index.js").RgbGetConsignmentArgs} args */
+    async getConsignment(args) {
+      await call("getConsignment", [args]);
+      if (typeof args?.assetId !== "string" || !/^[0-9a-fA-F]{64}$/.test(String(args?.txid))) {
+        throw fail("assetId and a 64-character txid are required", "INVALID_PARAMS");
+      }
+      if (!options.getConsignment) {
+        throw fail("getConsignment is not supported by this wallet", "METHOD_NOT_SUPPORTED");
+      }
+      confirm();
+      return await options.getConsignment(args);
     },
 
     /** @param {import("./index.js").RgbGetReceivedMintArgs} args */
