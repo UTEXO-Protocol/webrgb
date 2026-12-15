@@ -8,6 +8,10 @@
 import type {
   RgbAsset,
   RgbEvent,
+  RgbBurnAssetArgs,
+  RgbBurnAssetResult,
+  RgbGetConsignmentArgs,
+  RgbGetConsignmentResult,
   RgbGetReceivedMintArgs,
   RgbMethod,
   RgbProtocol,
@@ -35,6 +39,13 @@ export interface MockProviderOptions {
    * consignment.
    */
   getReceivedMint?: (args: RgbGetReceivedMintArgs) => Promise<RgbReceivedMint | null>;
+  /**
+   * Fixture for `burnAsset`, which the mock then lists in `methods`. It runs
+   * after the argument checks and the confirmation; the mock cannot burn.
+   */
+  burnAsset?: (args: RgbBurnAssetArgs) => Promise<RgbBurnAssetResult>;
+  /** Fixture for `getConsignment`, listed in `methods` when set. Runs after the confirmation. */
+  getConsignment?: (args: RgbGetConsignmentArgs) => Promise<RgbGetConsignmentResult>;
   /** Assets the wallet starts with. Balances default to 0. */
   assets?: Array<RgbAsset & { balance?: number }>;
   /** Delay every call by this many milliseconds, to shake out missing awaits. */

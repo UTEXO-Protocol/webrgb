@@ -63,6 +63,7 @@ try {
 | `listTransfers(id?)` / `getTransferStatus(id)` | Transfer history and status |
 | `decodeRgbInvoice(invoice)` | What an invoice asks for, before you pay it — read-only, no prompt |
 | `getReceivedMint({ invoice })` | A BFA mint a bridge prepared for one of the wallet's invoices, checked before paying the EVM lock — read-only, no prompt |
+| `burnAsset(args)` / `getConsignment(args)` | Burn a bridged (BFA) asset for a payout on another chain, then share the burn's proof |
 | `makeLnInvoice(args)` / `payLnInvoice(args)` | RGB over Lightning; listed in `methods` only when the wallet has a Lightning node |
 | `on` / `off` | `transferReceived` and `transferSettled` events |
 

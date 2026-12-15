@@ -263,6 +263,63 @@ describe("helpers", () => {
 });
 
 describe("mock provider", () => {
+  it("serves burnAsset and getConsignment from fixtures, after its checks", async () => {
+    const destination = { version: 1, chainId: "eip155:42161", address: "0x" + "11".repeat(20), dstEid: 0 };
+    const rgb = createMockProvider({
+      assets: [{ id: "rgb:bfa", balance: 10 }],
+      burnAsset: async (args) => ({
+        transferId: 1,
+        txid: "ab".repeat(32),
+        assetId: args.assetId,
+        amount: args.amount,
+        burnDestination: args.burnDestination,
+        status: "WaitingConfirmations",
+        minConfirmations: 3,
+      }),
+      getConsignment: async (args) => ({
+        assetId: args.assetId,
+        txid: args.txid,
+        encoding: "base64",
+        data: "AQID",
+        byteLength: 3,
+        digest: { algorithm: "keccak256", value: `0x${"00".repeat(32)}` },
+      }),
+    });
+    await rgb.enable();
+    const { methods } = await rgb.getInfo();
+    assert.ok(methods.includes("burnAsset") && methods.includes("getConsignment"));
+    const burn = await rgb.burnAsset({
+      network: "signet",
+      assetId: "rgb:bfa",
+      amount: "5",
+      burnDestination: destination,
+    });
+    assert.deepEqual(burn.burnDestination, destination);
+    const proof = await rgb.getConsignment({ assetId: "rgb:bfa", txid: burn.txid });
+    assert.equal(proof.byteLength, 3);
+    for (const bad of [
+      { network: "mainnet" },
+      { amount: "0" },
+      { burnDestination: { ...destination, version: 2 } },
+      { burnDestination: { ...destination, recipient: "0x11" } },
+    ]) {
+      await assert.rejects(
+        rgb.burnAsset({ network: "signet", assetId: "rgb:bfa", amount: "5", burnDestination: destination, ...bad }),
+        (err) => {
+          assert.equal(providerErrorCode(err), "INVALID_PARAMS");
+          return true;
+        },
+      );
+    }
+  });
+
+  it("does not list burnAsset without a fixture", async () => {
+    const rgb = createMockProvider();
+    await rgb.enable();
+    const { methods } = await rgb.getInfo();
+    assert.ok(!methods.includes("burnAsset") && !methods.includes("getConsignment"));
+  });
+
   it("answers isEnabled without NOT_ENABLED, before and after enable()", async () => {
     const rgb = createMockProvider();
     assert.equal(await rgb.isEnabled(), false);

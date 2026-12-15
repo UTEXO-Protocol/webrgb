@@ -42,6 +42,8 @@ const PROVIDER_METHODS = [
   "getTransferStatus",
   "decodeRgbInvoice",
   "getReceivedMint",
+  "burnAsset",
+  "getConsignment",
   "makeLnInvoice",
   "payLnInvoice",
   "on",
